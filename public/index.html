@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eaf2fc">
+<title>Sumi Chat</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--soft:#f4f8fe;--line:#dde8f6;--ink:#2b3d57;--muted:#8799b3;--me:#d6e7fc;--fs:16px}
+*{-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;color:var(--ink);font-family:'Nunito',system-ui,sans-serif;
+  background:linear-gradient(135deg,#e6f0fd,#f6faff 50%,#e9f3fb)}
+#msgs{scrollbar-width:thin;scrollbar-color:#c5d8f0 transparent;overscroll-behavior:contain}
+.bub{max-width:min(80%,34rem);padding:.5rem .8rem .3rem;border-radius:1.1rem;font-size:var(--fs);line-height:1.45;
+  word-break:break-word;box-shadow:0 1px 2px rgba(80,120,180,.12);cursor:pointer}
+.bub.me{background:var(--me);border-bottom-right-radius:.3rem}
+.bub.them{background:#fff;border-bottom-left-radius:.3rem}
+.bub a{color:#2f7fd8;text-decoration:underline}
+.bub code{background:rgba(120,150,200,.18);padding:0 .3em;border-radius:.3em;font-size:.9em}
+.bub .code{background:#f1f6fd;border:1px solid var(--line);padding:.5rem;border-radius:.6rem;overflow-x:auto;
+  white-space:pre;font-size:.85em;margin:.3rem 0;font-family:ui-monospace,monospace}
+.meta{display:block;text-align:right;font-size:.68em;color:var(--muted);margin-top:.1rem;white-space:nowrap}
+.pop{animation:pop .25s ease}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.96)}}
+.dots span{width:7px;height:7px;border-radius:50%;background:#9db8dc;display:inline-block;margin:0 2px;animation:bn 1.2s infinite}
+.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
+@keyframes bn{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-5px);opacity:1}}
+.mi{display:flex;align-items:center;gap:.4rem;width:100%;padding:.55rem 1rem;text-align:left}
+.mi:hover{background:#f0f6fe}
+.inp{width:100%;border-radius:1rem;background:#eef5fe;padding:.75rem 1rem;outline:none;border:1px solid transparent}
+.inp:focus{border-color:#9cc3f3;background:#fff}
+.bub{transition:transform .15s}
+.quote{border-left:3px solid #7fb2f0;background:rgba(127,178,240,.14);border-radius:.5rem;padding:.2rem .5rem;margin-bottom:.3rem;font-size:.85em;cursor:pointer;overflow:hidden}
+.quote b{display:block;color:#3f86d8;font-size:.9em}
+.quote span{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rxs{display:flex;gap:.25rem;flex-wrap:wrap;margin-top:.25rem}
+.rx{background:#fff;border:1px solid var(--line);border-radius:999px;padding:0 .45rem;font-size:.78em;line-height:1.6}
+.rx.mine{background:#e3f0ff;border-color:#9cc3f3}
+.hl .bub{animation:hl 1.5s ease}
+@keyframes hl{0%,70%{box-shadow:0 0 0 3px #9cc3f3}}
+.bub.wide{width:min(94%,36rem);max-width:none}
+.rxs:empty{display:none}
+.wgf{width:100%;border:0;border-radius:.8rem;background:#fff;display:block;height:60px;margin-top:.2rem}
+.qz{min-width:min(100%,18rem)}
+.qh{display:flex;justify-content:space-between;font-weight:700;font-size:.85em;color:#3f86d8}
+.qbar{height:5px;background:#e3eefc;border-radius:9px;margin:.4rem 0 .6rem;overflow:hidden}
+.qbar i{display:block;height:100%;background:#7fb2f0;transition:width .3s}
+.qq{font-weight:700;margin-bottom:.4rem}
+.qo{display:block;width:100%;text-align:left;padding:.55rem .75rem;margin:.3rem 0;border-radius:.8rem;border:1px solid var(--line);background:#f7faff;font-size:.95em}
+.qo:hover:not(:disabled){background:#eaf3ff}
+.qo.ok{background:#dcf5e6;border-color:#8fd3ab}.qo.no{background:#fde4e6;border-color:#f0a9b0}
+.qe{font-size:.9em;margin-top:.5rem;padding:.55rem .7rem;border-radius:.7rem;background:#f1f6fd}
+.qb{padding:.4rem .9rem;border-radius:999px;border:1px solid var(--line);background:#fff;margin:.5rem .3rem 0 0;font-size:.9em}
+.qb.pri{background:#7fb2f0;color:#fff;border-color:#7fb2f0}
+.qscore{font-size:2.2em;font-weight:800;text-align:center}.qsub,.qrow,.qt{text-align:center}.qsub{color:var(--muted)}.qt{font-weight:700}
+@media (prefers-reduced-motion:reduce){.pop,.dots span{animation:none}}
+</style>
+</head>
+<body>
+
+<!-- ============ LOGIN ============ -->
+<div id="login" class="min-h-full flex items-center justify-center p-5">
+  <form id="lf" class="w-full max-w-sm bg-white/90 rounded-3xl shadow-xl p-7 space-y-4 border border-sky-100">
+    <div class="text-center">
+      <div class="w-16 h-16 mx-auto rounded-full bg-gradient-to-br from-sky-200 to-blue-300 flex items-center justify-center text-white text-2xl shadow">
+        <i class="fa-solid fa-heart"></i></div>
+      <h1 class="mt-3 text-xl font-extrabold">Sumi Chat</h1>
+      <p class="text-sm text-slate-400">Ruang pribadi Hiro dan Sumi</p>
+    </div>
+    <input id="u" class="inp" placeholder="Username" autocomplete="username" autocapitalize="none" required>
+    <input id="p" class="inp tracking-[.5em]" type="password" inputmode="numeric" maxlength="6" placeholder="PIN 6 digit" autocomplete="current-password" required>
+    <p id="le" class="text-sm text-rose-400 hidden"></p>
+    <button class="w-full py-3 rounded-2xl bg-sky-400 hover:bg-sky-500 text-white font-bold transition">Masuk</button>
+  </form>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app" class="hidden h-full md:p-6 flex justify-center">
+  <div class="relative w-full md:max-w-3xl h-full bg-[var(--soft)] md:rounded-3xl md:shadow-2xl overflow-hidden flex flex-col border border-sky-100">
+
+    <header class="flex items-center gap-3 px-3 py-2.5 bg-white/90 border-b border-[var(--line)] pt-[max(.6rem,env(safe-area-inset-top))]">
+      <button id="burger" aria-label="Menu" class="w-10 h-10 rounded-full hover:bg-sky-50 text-slate-500"><i class="fa-solid fa-bars"></i></button>
+      <div id="pav" class="w-10 h-10 rounded-full bg-gradient-to-br from-sky-200 to-blue-300 flex items-center justify-center text-white font-bold"></div>
+      <div class="min-w-0 flex-1">
+        <div id="pname" class="font-extrabold truncate"></div>
+        <div id="pstat" class="text-xs text-slate-400 truncate"></div>
+      </div>
+      <button id="sbtn" aria-label="Cari pesan" class="w-10 h-10 rounded-full hover:bg-sky-50 text-slate-500"><i class="fa-solid fa-magnifying-glass"></i></button>
+    </header>
+    <div id="sp" class="hidden bg-white/95 border-b border-[var(--line)] px-3 py-2">
+      <input id="sq" class="inp" placeholder="Cari pesan… (min. 2 huruf)" autocomplete="off">
+      <div id="sr" class="max-h-56 overflow-y-auto mt-1"></div>
+    </div>
+    <div id="net" class="hidden text-center text-xs bg-amber-100 text-amber-700 py-1">Menyambungkan ulang…</div>
+
+    <main id="msgs" class="flex-1 overflow-y-auto px-3 py-4 space-y-1.5"></main>
+
+    <div id="typ" class="hidden px-4 pb-1"><div class="bub them dots inline-block" style="cursor:default"><span></span><span></span><span></span></div></div>
+
+    <div id="rb" class="hidden px-4 py-2 bg-sky-50 border-t border-[var(--line)] text-sm flex items-center justify-between gap-3">
+      <div class="min-w-0 border-l-4 border-sky-300 pl-2"><div id="rbn" class="font-bold text-sky-600 text-xs"></div><div id="rbt" class="truncate text-slate-500"></div></div>
+      <button id="rcancel" aria-label="Batal balas" class="text-slate-400"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div id="eb" class="hidden px-4 py-2 bg-amber-50 text-amber-700 text-sm flex items-center justify-between">
+      <span><i class="fa-solid fa-pen mr-2"></i>Mengedit pesan</span>
+      <button id="ecancel" class="underline">Batal</button>
+    </div>
+
+    <footer class="p-2.5 bg-white/90 border-t border-[var(--line)] flex items-end gap-2 pb-[max(.6rem,env(safe-area-inset-bottom))]">
+      <textarea id="in" rows="1" placeholder="Ketik pesan…" class="flex-1 resize-none rounded-2xl bg-sky-50 px-4 py-2.5 max-h-36 outline-none focus:ring-2 ring-sky-200" style="font-size:max(16px,var(--fs))"></textarea>
+      <button id="send" aria-label="Kirim" class="w-11 h-11 shrink-0 rounded-full bg-sky-400 hover:bg-sky-500 text-white transition"><i class="fa-solid fa-paper-plane"></i></button>
+    </footer>
+
+    <button id="fab" aria-label="Ke pesan terbaru" class="hidden absolute right-4 bottom-24 z-10 w-10 h-10 rounded-full bg-white shadow-lg text-sky-500">
+      <i class="fa-solid fa-chevron-down"></i>
+      <span id="fabn" class="hidden absolute -top-2 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-sky-500 text-white text-xs leading-5"></span>
+    </button>
+
+    <!-- drawer pengaturan -->
+    <div id="ov" class="hidden absolute inset-0 bg-slate-900/20 z-20"></div>
+    <aside id="dr" class="absolute top-0 left-0 bottom-0 w-72 max-w-[85%] bg-white z-30 -translate-x-full transition-transform duration-300 p-5 flex flex-col gap-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
+      <div class="flex items-center justify-between">
+        <h2 class="font-extrabold text-lg">Pengaturan</h2>
+        <button id="dclose" aria-label="Tutup" class="w-9 h-9 rounded-full hover:bg-sky-50 text-slate-400"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="flex items-center gap-3 p-3 rounded-2xl bg-sky-50">
+        <div id="mav" class="w-11 h-11 rounded-full bg-gradient-to-br from-sky-200 to-blue-300 flex items-center justify-center text-white font-bold"></div>
+        <div><div id="mname" class="font-bold"></div><div id="mrole" class="text-xs text-slate-400"></div></div>
+      </div>
+      <div>
+        <label class="text-sm font-semibold flex justify-between">Ukuran font <span id="fsv" class="text-slate-400"></span></label>
+        <input id="fs" type="range" min="13" max="22" class="w-full accent-sky-400 my-2">
+        <div class="text-slate-400" style="font-size:var(--fs)">Contoh teks pesan Aa</div>
+      </div>
+      <label class="flex justify-between items-center text-sm"><span>Enter untuk kirim</span><input id="cEnter" type="checkbox" class="accent-sky-400 w-5 h-5"></label>
+      <label class="flex justify-between items-center text-sm"><span>Suara pesan masuk</span><input id="cSound" type="checkbox" class="accent-sky-400 w-5 h-5"></label>
+      <div class="text-xs text-slate-400"><i class="fa-regular fa-clock mr-1"></i>Zona waktu: Asia/Makassar (WITA)</div>
+      <button id="logout" class="mt-auto py-2.5 rounded-2xl bg-rose-50 text-rose-400 font-bold hover:bg-rose-100"><i class="fa-solid fa-right-from-bracket mr-2"></i>Keluar</button>
+    </aside>
+  </div>
+</div>
+
+<div id="menu" class="hidden fixed z-50 bg-white rounded-2xl shadow-xl border border-[var(--line)] py-1 text-sm min-w-[13rem] overflow-hidden"></div>
+<div id="toast" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-50 bg-slate-700 text-white text-sm px-4 py-2 rounded-full shadow-lg"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const TZ = 'Asia/Makassar';
+const S = { token: localStorage.sumiToken, me: null, peer: null, msgs: [], hasMore: false, typing: false, editing: null, fresh: null, unread: 0, loaded: false };
+const cfg = Object.assign({ fs: 16, enter: !matchMedia('(pointer:coarse)').matches, sound: true }, JSON.parse(localStorage.sumiCfg || '{}'));
+const RANK = { sent: 0, delivered: 1, read: 2 };
+const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const rname = m => m.sender_id === S.me.id ? 'Kamu' : (S.peer?.display_name || 'Lawan');
+
+/* ---------- util ---------- */
+async function api(p, o = {}) {
+  const r = await fetch('/api' + p, {
+    method: o.method || 'GET',
+    headers: { 'Content-Type': 'application/json', ...(S.token && { Authorization: 'Bearer ' + S.token }) },
+    body: o.body && JSON.stringify(o.body)
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && S.token) logout();
+  if (!r.ok) throw new Error(d.error || 'Gagal memproses permintaan');
+  return d;
+}
+const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.add('hidden'), 2500); };
+const fmtT = d => new Date(d).toLocaleTimeString('id-ID', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).replace('.', ':');
+const dayKey = d => new Date(d).toLocaleDateString('en-CA', { timeZone: TZ });
+const dayLabel = d => {
+  const k = dayKey(d);
+  if (k === dayKey(Date.now())) return 'Hari ini';
+  if (k === dayKey(Date.now() - 864e5)) return 'Kemarin';
+  return new Date(d).toLocaleDateString('id-ID', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+};
+const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- parser pesan: link, **tebal**, *miring*, ~~coret~~, `kode`, ```blok``` ---------- */
+function parse(t) {
+  const wd = [];
+  t = t.replace(/```(widget|quiz)[ \t]*\n([\s\S]*?)```/g, (_, k, c) => '\u0001' + (wd.push([k, c]) - 1) + '\u0001');
+  const st = []; const keep = x => '\u0000' + (st.push(x) - 1) + '\u0000';
+  t = esc(t);
+  t = t.replace(/```(?:\w*)\n?([\s\S]*?)```/g, (_, c) => keep(`<pre class="code">${c.replace(/\n$/, '')}</pre>`));
+  t = t.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${c}</code>`));
+  t = t.replace(/\bhttps?:\/\/[^\s<]*[^\s<.,;:!?)\]]/g, u => keep(`<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`));
+  t = t.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|\W)\*(?!\s)(.+?)\*(?=\W|$)/g, '$1<i>$2</i>').replace(/~~(.+?)~~/g, '<s>$1</s>');
+  t = t.replace(/\n/g, '<br>');
+  return t.replace(/\u0000(\d+)\u0000/g, (_, i) => st[i])
+    .replace(/\u0001(\d+)\u0001/g, (_, i) => `<div class="wg" data-k="${wd[i][0]}" data-s="${esc(wd[i][1].trim())}"></div>`);
+}
+
+/* ---------- render ---------- */
+function row(m) {
+  const mine = m.sender_id === S.me.id, del = !!m.deleted_at;
+  const tick = mine && !del ? (m.pending ? '<i class="fa-regular fa-clock"></i>'
+    : m.status === 'read' ? '<i class="fa-solid fa-check-double text-sky-500"></i>'
+    : m.status === 'delivered' ? '<i class="fa-solid fa-check-double"></i>'
+    : '<i class="fa-solid fa-check"></i>') : '';
+  const body = del ? '<i class="fa-solid fa-ban mr-1 text-slate-400"></i><span class="italic text-slate-400">Pesan ini telah dihapus</span>' : parse(m.content);
+  const q = m.reply && !del ? `<div class="quote" data-q="${m.reply.id}"><b>${m.reply.sender_id === S.me.id ? 'Kamu' : esc(S.peer?.display_name || 'Lawan')}</b><span>${m.reply.deleted ? 'Pesan dihapus' : esc(plain(m.reply.content))}</span></div>` : '';
+  const grp = {}; ((!del && m.reactions) || []).forEach(r => (grp[r.emoji] = grp[r.emoji] || []).push(r.user_id));
+  const rx = `<div class="rxs">${Object.entries(grp).map(([e, u]) => `<button class="rx ${u.includes(S.me.id) ? 'mine' : ''}" data-e="${e}">${e}${u.length > 1 ? ' ' + u.length : ''}</button>`).join('')}</div>`;
+  const wide = !del && /```(widget|quiz)/.test(m.content);
+  return `<div class="flex ${mine ? 'justify-end' : 'justify-start'} ${S.fresh === m.id ? 'pop' : ''}" data-r="${m.id}">
+    <div class="bub ${mine ? 'me' : 'them'}${wide ? ' wide' : ''}" data-id="${m.id}">${q}${body}${rx}<span class="meta">${m.edited_at && !del ? 'diedit · ' : ''}${fmtT(m.created_at)} <span class="tk">${tick}</span></span></div></div>`;
+}
+/* Render per pesan (bukan innerHTML total) supaya widget/quiz yang sedang dipakai tidak ter-reset. */
+const plain = s => String(s).replace(/```(widget|quiz)[\s\S]*?(```|$)/g, x => /^```quiz/.test(x) ? '📝 Quiz' : '🧩 Widget');
+const sig = m => JSON.stringify([m.content, m.edited_at, m.deleted_at, m.pending ? 1 : 0, m.reply && [m.reply.id, m.reply.content, m.reply.deleted]]);
+const mk = it => { const t = document.createElement('template'); t.innerHTML = it.html.trim(); const el = t.content.firstElementChild; el.dataset.k = it.key; el._sig = it.sig; return el; };
+function patch(el, html) {
+  const t = document.createElement('template'); t.innerHTML = html.trim();
+  ['.tk', '.rxs'].forEach(s => { const a = el.querySelector(s), b = t.content.querySelector(s); if (a && b && a.innerHTML !== b.innerHTML) a.innerHTML = b.innerHTML; });
+}
+function renderAll(stick) {
+  const box = $('#msgs'), near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  const items = []; let last = '';
+  for (const m of S.msgs) {
+    const k = dayKey(m.created_at);
+    if (k !== last) { items.push({ key: 'd' + k, sig: dayLabel(m.created_at), html: `<div class="text-center my-3"><span class="text-xs bg-white/80 text-slate-400 px-3 py-1 rounded-full shadow-sm">${dayLabel(m.created_at)}</span></div>` }); last = k; }
+    items.push({ key: 'm' + m.id, sig: sig(m), html: row(m), m });
+  }
+  if (!items.length) items.push({ key: 'empty', sig: '', html: '<div class="text-center text-slate-400 mt-20 text-sm">Belum ada pesan. Sapa duluan 👋</div>' });
+  const keep = new Set(items.map(i => i.key)), old = new Map();
+  [...box.children].forEach(c => keep.has(c.dataset.k) ? old.set(c.dataset.k, c) : c.remove());
+  let ref = box.firstElementChild;
+  for (const it of items) {
+    const prev = old.get(it.key);
+    if (prev && prev._sig === it.sig) {
+      patch(prev, it.html);
+      if (prev === ref) ref = ref.nextElementSibling; else box.insertBefore(prev, ref);
+      continue;
+    }
+    const el = mk(it);
+    if (prev) { if (prev === ref) ref = ref.nextElementSibling; prev.replaceWith(el); } else box.insertBefore(el, ref);
+    if (it.m) hydrate(el);
+  }
+  S.fresh = null;
+  if (stick || near) box.scrollTop = box.scrollHeight;
+}
+
+/* ---------- widget (HTML/Tailwind) & quiz ---------- */
+async function sendText(text) {
+  try { const m = await api('/messages', { method: 'POST', body: { content: text } }); S.msgs.push(m); S.fresh = m.id; renderAll(true); } catch (e) { toast(e.message); }
+}
+function hydrate(el) { el.querySelectorAll('.wg').forEach(p => p.dataset.k === 'quiz' ? mountQuiz(p) : mountWidget(p)); }
+const wrapDoc = c => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="https://cdn.tailwindcss.com"><\/script><style>html,body{margin:0}body{padding:10px;font-family:Nunito,system-ui,sans-serif;color:#2b3d57;background:transparent}</style></head><body>${c}<script>(function(){var s=function(){parent.postMessage({sumi:'h',h:Math.ceil(document.body.getBoundingClientRect().height)},'*')};new ResizeObserver(s).observe(document.body);addEventListener('load',s);window.sumiSend=function(t){parent.postMessage({sumi:'send',text:String(t)},'*')}})()<\/script></body></html>`;
+function mountWidget(p) {
+  const f = document.createElement('iframe');
+  f.className = 'wgf'; f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('title', 'Widget'); f.srcdoc = wrapDoc(p.dataset.s);
+  p.replaceWith(f);
+}
+addEventListener('message', e => {
+  const d = e.data; if (!d || !d.sumi) return;
+  const f = [...document.querySelectorAll('iframe.wgf')].find(x => x.contentWindow === e.source); if (!f) return;
+  if (d.sumi === 'h') {
+    const b = $('#msgs'), near = b.scrollHeight - b.scrollTop - b.clientHeight < 150;
+    f.style.height = Math.min(Math.max(+d.h || 60, 40), 1600) + 'px'; if (near) b.scrollTop = b.scrollHeight;
+  }
+  if (d.sumi === 'send' && typeof d.text === 'string' && Date.now() - (S.lastWs || 0) > 2000) {
+    S.lastWs = Date.now(); toast('Widget mengirim jawaban ke chat'); sendText(d.text.slice(0, 500));
+  }
+});
+function mountQuiz(p) {
+  let d;
+  try {
+    d = JSON.parse(p.dataset.s);
+    if (!Array.isArray(d.questions) || !d.questions.length || !d.questions.every(q => q && typeof q.q === 'string' && Array.isArray(q.options) && q.options.length > 1 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length)) throw 0;
+  } catch { p.outerHTML = '<div class="text-sm text-rose-400">Format quiz tidak valid</div>'; return; }
+  const box = document.createElement('div'); box.className = 'qz'; p.replaceWith(box);
+  const n = d.questions.length, title = d.title || 'Quiz'; let i = 0, score = 0, done = false;
+  const draw = () => {
+    if (i >= n) {
+      const pct = Math.round(score / n * 100);
+      box.innerHTML = `<div class="qt">${esc(title)}</div><div class="qscore">${score}/${n}</div><div class="qsub">${pct}% benar ${pct === 100 ? '🎉' : pct >= 60 ? '👍' : '💪'}</div><div class="qrow"><button class="qb" data-x="again">Ulangi</button><button class="qb pri" data-x="send">Kirim hasil ke chat</button></div>`;
+      return;
+    }
+    const q = d.questions[i];
+    box.innerHTML = `<div class="qh"><span>${esc(title)}</span><span>${i + 1}/${n}</span></div><div class="qbar"><i style="width:${i / n * 100}%"></i></div><div class="qq">${esc(q.q)}</div>`
+      + q.options.map((o, k) => `<button class="qo" data-k="${k}">${esc(String(o))}</button>`).join('') + '<div class="qe" style="display:none"></div>';
+  };
+  box.onclick = e => {
+    const o = e.target.closest('.qo'), x = e.target.closest('[data-x]')?.dataset.x;
+    if (o && !done) {
+      done = true; const q = d.questions[i], k = +o.dataset.k, ok = k === q.answer; if (ok) score++;
+      box.querySelectorAll('.qo').forEach((b, j) => { b.disabled = true; if (j === q.answer) b.classList.add('ok'); else if (j === k) b.classList.add('no'); });
+      const ex = box.querySelector('.qe'); ex.style.display = 'block';
+      ex.innerHTML = `<b>${ok ? 'Benar!' : 'Kurang tepat.'}</b> ${esc(q.explain || '')}<div><button class="qb pri" data-x="next">${i + 1 < n ? 'Lanjut' : 'Lihat hasil'}</button></div>`;
+    }
+    if (x === 'next') { i++; done = false; draw(); }
+    if (x === 'again') { i = 0; score = 0; done = false; draw(); }
+    if (x === 'send') { sendText(`📝 Hasil quiz "${title}": ${score}/${n} (${Math.round(score / n * 100)}%)`); e.target.disabled = true; e.target.textContent = 'Terkirim ✓'; }
+  };
+  draw();
+}
+function hdr() {
+  const p = S.peer;
+  $('#pname').textContent = p ? p.display_name : 'Belum ada kontak';
+  $('#pav').textContent = p ? p.display_name[0].toUpperCase() : '?';
+  $('#pstat').innerHTML = S.typing ? '<span class="text-sky-500">sedang mengetik…</span>'
+    : p?.online ? '<i class="fa-solid fa-circle text-[8px] text-emerald-400 mr-1"></i>Online'
+    : p?.last_seen ? 'Terakhir dilihat ' + dayLabel(p.last_seen).toLowerCase() + ' ' + fmtT(p.last_seen) : 'Offline';
+  $('#typ').classList.toggle('hidden', !S.typing);
+  if (S.typing) { const b = $('#msgs'); if (b.scrollHeight - b.scrollTop - b.clientHeight < 160) b.scrollTop = b.scrollHeight; }
+}
+
+/* ---------- boot & auth ---------- */
+async function boot() {
+  try {
+    const d = await api('/bootstrap');
+    Object.assign(S, { me: d.me, peer: d.peer, msgs: d.messages, hasMore: d.hasMore });
+  } catch { return; }
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  $('#mname').textContent = S.me.display_name; $('#mrole').textContent = S.me.role === 'owner' ? 'Owner' : 'AI Asisten';
+  $('#mav').textContent = S.me.display_name[0].toUpperCase();
+  hdr(); renderAll(true); connect(); markRead();
+}
+function logout() { S.es?.close(); localStorage.removeItem('sumiToken'); S.token = null; location.reload(); }
+
+$('#p').addEventListener('input', e => e.target.value = e.target.value.replace(/\D/g, ''));
+$('#lf').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const d = await api('/login', { method: 'POST', body: { username: $('#u').value, pin: $('#p').value } });
+    S.token = d.token; localStorage.sumiToken = d.token; $('#p').value = ''; $('#le').classList.add('hidden'); boot();
+  } catch (err) { const el = $('#le'); el.textContent = err.message; el.classList.remove('hidden'); }
+};
+
+/* ---------- realtime (SSE) ---------- */
+function connect() {
+  S.es?.close();
+  const es = S.es = new EventSource('/api/events?token=' + encodeURIComponent(S.token));
+  es.onopen = () => { $('#net').classList.add('hidden'); if (S.loaded) resync(); S.loaded = true; };
+  es.onerror = () => $('#net').classList.remove('hidden');
+  es.addEventListener('msg', ev => {
+    const m = JSON.parse(ev.data); if (S.msgs.some(x => x.id === m.id)) return;
+    const bx = $('#msgs'), far = bx.scrollHeight - bx.scrollTop - bx.clientHeight > 120;
+    S.msgs.push(m); S.fresh = m.id; S.typing = false; hdr(); renderAll(); beep();
+    if (far) { S.newCount = (S.newCount || 0) + 1; const n = $('#fabn'); n.textContent = S.newCount; n.classList.remove('hidden'); $('#fab').classList.remove('hidden'); }
+    if (document.visibilityState === 'visible') markRead(); else { S.unread++; title(); }
+  });
+  es.addEventListener('update', ev => upsert(JSON.parse(ev.data)));
+  es.addEventListener('status', ev => {
+    const d = JSON.parse(ev.data);
+    S.msgs.forEach(m => { if (d.ids.includes(m.id) && m.sender_id === S.me.id && RANK[d.status] > RANK[m.status]) { m.status = d.status; if (d.status === 'read') m.read_at = new Date().toISOString(); } });
+    renderAll();
+  });
+  es.addEventListener('typing', ev => {
+    S.typing = JSON.parse(ev.data).typing; clearTimeout(S.tt); hdr();
+    if (S.typing) S.tt = setTimeout(() => { S.typing = false; hdr(); }, 6000);
+  });
+  es.addEventListener('presence', ev => { if (S.peer) { Object.assign(S.peer, JSON.parse(ev.data)); hdr(); } });
+}
+async function resync() { try { const d = await api('/messages'); S.msgs = d.messages; S.hasMore = d.hasMore; renderAll(); markRead(); } catch {} }
+function upsert(m) {
+  const i = S.msgs.findIndex(x => x.id === m.id);
+  if (i > -1) S.msgs[i] = m;
+  S.msgs.forEach(x => { if (x.reply && x.reply.id === m.id) { x.reply.deleted = !!m.deleted_at; x.reply.content = (m.content || '').slice(0, 140); } });
+  renderAll();
+}
+function markRead() {
+  if (!S.peer || document.visibilityState !== 'visible') return;
+  if (!S.msgs.some(m => m.sender_id === S.peer.id && m.status !== 'read')) return;
+  S.msgs.forEach(m => { if (m.sender_id === S.peer.id) m.status = 'read'; });
+  api('/read', { method: 'POST' }).catch(() => {});
+  S.unread = 0; title();
+}
+const title = () => document.title = (S.unread ? `(${S.unread}) ` : '') + 'Sumi Chat';
+document.addEventListener('visibilitychange', () => { if (S.me) markRead(); });
+function beep() {
+  if (!cfg.sound) return;
+  try {
+    const c = beep.c = beep.c || new (window.AudioContext || window.webkitAudioContext)();
+    const o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = 880; g.gain.setValueAtTime(.06, c.currentTime); g.gain.exponentialRampToValueAtTime(.001, c.currentTime + .25);
+    o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + .25);
+  } catch {}
+}
+
+/* ---------- kirim / edit / hapus ---------- */
+const ta = $('#in');
+const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 144) + 'px'; };
+function cancelEdit() { S.editing = null; $('#eb').classList.add('hidden'); ta.value = ''; fit(); }
+function showReply() {
+  const m = S.replyTo; $('#rb').classList.toggle('hidden', !m);
+  if (m) { $('#rbn').textContent = 'Membalas ' + rname(m); $('#rbt').textContent = plain(m.content).slice(0, 120); }
+}
+function startReply(m) { if (S.editing) cancelEdit(); S.replyTo = m; showReply(); ta.focus(); }
+function cancelReply() { S.replyTo = null; showReply(); }
+async function react(id, emoji) { try { upsert(await api('/messages/' + id + '/react', { method: 'POST', body: { emoji } })); } catch (e) { toast(e.message); } }
+async function jumpTo(id) {
+  let n = 0;
+  while (!S.msgs.some(m => m.id === id) && S.hasMore && n++ < 20) await loadOlder();
+  const el = document.querySelector(`[data-r="${id}"]`);
+  if (!el) return toast('Pesan tidak ditemukan');
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 1600);
+}
+function startEdit(m) { cancelReply(); S.editing = m.id; ta.value = m.content; $('#eb').classList.remove('hidden'); ta.focus(); fit(); }
+
+async function send() {
+  const text = ta.value.trim(); if (!text) return;
+  if (S.editing) {
+    const id = S.editing, old = S.msgs.find(x => x.id === id);
+    cancelEdit();
+    if (old && old.content === text) return;
+    try { upsert(await api('/messages/' + id, { method: 'PUT', body: { content: text } })); } catch (e) { toast(e.message); }
+    return;
+  }
+  ta.value = ''; fit(); stopTyping();
+  const rp = S.replyTo; cancelReply();
+  const tmp = { id: 't' + Date.now(), sender_id: S.me.id, content: text, status: 'sent', pending: true, created_at: new Date().toISOString(),
+    reply: rp && { id: rp.id, sender_id: rp.sender_id, content: rp.content.slice(0, 140), deleted: false } };
+  S.msgs.push(tmp); S.fresh = tmp.id; renderAll(true);
+  try {
+    const m = await api('/messages', { method: 'POST', body: { content: text, reply_to: rp?.id } });
+    S.msgs[S.msgs.indexOf(tmp)] = m; renderAll(true);
+  } catch (e) {
+    S.msgs = S.msgs.filter(x => x !== tmp); renderAll(); ta.value = text; fit(); S.replyTo = rp; showReply(); toast(e.message);
+  }
+}
+$('#send').onclick = send;
+ta.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (S.editing) cancelEdit(); else cancelReply(); }
+  if (e.key === 'Enter' && !e.shiftKey && cfg.enter) { e.preventDefault(); send(); }
+});
+$('#ecancel').onclick = cancelEdit; $('#rcancel').onclick = cancelReply;
+
+let tsent = 0, tstop;
+function stopTyping() { clearTimeout(tstop); if (tsent) { tsent = 0; api('/typing', { method: 'POST', body: { typing: false } }).catch(() => {}); } }
+ta.addEventListener('input', () => {
+  fit(); if (S.editing) return;
+  if (!ta.value.trim()) return stopTyping();
+  const n = Date.now();
+  if (n - tsent > 2500) { tsent = n; api('/typing', { method: 'POST', body: { typing: true } }).catch(() => {}); }
+  clearTimeout(tstop); tstop = setTimeout(stopTyping, 3000);
+});
+
+/* ---------- menu aksi pesan ---------- */
+$('#msgs').addEventListener('click', e => {
+  if (e.target.closest('.qz')) return;
+  const rxb = e.target.closest('.rx'); if (rxb) return react(rxb.closest('.bub').dataset.id, rxb.dataset.e);
+  const qq = e.target.closest('.quote'); if (qq) return jumpTo(+qq.dataset.q);
+  const b = e.target.closest('.bub'); if (!b || e.target.closest('a')) return;
+  const m = S.msgs.find(x => String(x.id) === b.dataset.id);
+  if (!m || m.deleted_at || m.pending) return;
+  const mine = m.sender_id === S.me.id;
+  const info = mine ? `<div class="px-4 py-1.5 text-xs text-slate-400 border-b border-[var(--line)]">${m.status === 'read' ? 'Dibaca' + (m.read_at ? ' ' + fmtT(m.read_at) : '') : m.status === 'delivered' ? 'Diterima' : 'Terkirim'} · dikirim ${fmtT(m.created_at)}</div>` : '';
+  const menu = $('#menu');
+  const emo = `<div class="flex justify-around px-2 py-2 text-xl border-b border-[var(--line)]">${EMOJIS.map(x => `<button data-e="${x}" class="hover:scale-125 transition">${x}</button>`).join('')}</div>`;
+  menu.innerHTML = emo + info + `<button data-a="reply" class="mi"><i class="fa-solid fa-reply w-5"></i>Balas</button><button data-a="copy" class="mi"><i class="fa-regular fa-copy w-5"></i>Salin</button>`
+    + (mine ? `<button data-a="edit" class="mi"><i class="fa-solid fa-pen w-5"></i>Edit</button><button data-a="del" class="mi text-rose-400"><i class="fa-regular fa-trash-can w-5"></i>Hapus</button>` : '');
+  menu.dataset.id = m.id; menu.classList.remove('hidden');
+  const r = b.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+  menu.style.left = Math.min(Math.max(8, mine ? r.right - mw : r.left), innerWidth - mw - 8) + 'px';
+  menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + 'px';
+  e.stopPropagation();
+});
+document.addEventListener('click', e => { if (!e.target.closest('#menu')) $('#menu').classList.add('hidden'); });
+$('#menu').onclick = async e => {
+  const em = e.target.closest('[data-e]')?.dataset.e;
+  const a = e.target.closest('[data-a]')?.dataset.a; if (!a && !em) return;
+  const m = S.msgs.find(x => String(x.id) === $('#menu').dataset.id); $('#menu').classList.add('hidden'); if (!m) return;
+  if (em) return react(m.id, em);
+  if (a === 'reply') return startReply(m);
+  if (a === 'copy') { try { await navigator.clipboard.writeText(m.content); toast('Pesan disalin'); } catch { toast('Gagal menyalin'); } }
+  if (a === 'edit') startEdit(m);
+  if (a === 'del' && confirm('Hapus pesan ini untuk semua orang?')) {
+    try { upsert(await api('/messages/' + m.id, { method: 'DELETE' })); } catch (err) { toast(err.message); }
+  }
+};
+
+/* ---------- muat pesan lama saat scroll ke atas ---------- */
+async function loadOlder() {
+  const b = $('#msgs'); if (!S.hasMore || S.loadingOld) return;
+  const first = S.msgs.find(m => typeof m.id === 'number'); if (!first) return;
+  S.loadingOld = true;
+  try {
+    const d = await api('/messages?before=' + first.id), hOld = b.scrollHeight;
+    S.msgs = [...d.messages, ...S.msgs]; S.hasMore = d.hasMore; renderAll(); b.scrollTop = b.scrollHeight - hOld;
+  } catch {}
+  S.loadingOld = false;
+}
+$('#msgs').addEventListener('scroll', e => {
+  const b = e.target; if (b.scrollTop <= 40) loadOlder();
+  const d = b.scrollHeight - b.scrollTop - b.clientHeight;
+  if (d <= 120) { S.newCount = 0; $('#fabn').classList.add('hidden'); $('#fab').classList.add('hidden'); }
+  else if (d > 200 || S.newCount) $('#fab').classList.remove('hidden');
+});
+$('#fab').onclick = () => { const b = $('#msgs'); b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' }); };
+
+/* ---------- cari pesan ---------- */
+$('#sbtn').onclick = () => { const p = $('#sp'); p.classList.toggle('hidden'); if (!p.classList.contains('hidden')) $('#sq').focus(); };
+let sqt;
+$('#sq').addEventListener('input', () => {
+  clearTimeout(sqt);
+  sqt = setTimeout(async () => {
+    const q = $('#sq').value.trim(), box = $('#sr'); if (q.length < 2) { box.innerHTML = ''; return; }
+    try {
+      const d = await api('/search?q=' + encodeURIComponent(q));
+      box.innerHTML = d.messages.length ? d.messages.map(m => `<button class="mi" data-j="${m.id}" style="flex-direction:column;align-items:flex-start;gap:0"><span class="text-xs text-slate-400">${m.sender_id === S.me.id ? 'Kamu' : esc(S.peer?.display_name || '')} · ${dayLabel(m.created_at)} ${fmtT(m.created_at)}</span><span class="truncate w-full text-sm">${esc(plain(m.content))}</span></button>`).join('')
+        : '<div class="text-sm text-slate-400 p-2">Tidak ada hasil</div>';
+    } catch (e) { toast(e.message); }
+  }, 300);
+});
+$('#sr').onclick = e => { const j = e.target.closest('[data-j]'); if (j) { $('#sp').classList.add('hidden'); jumpTo(+j.dataset.j); } };
+
+/* ---------- geser bubble ke kanan = balas (mobile) ---------- */
+let sw = null;
+$('#msgs').addEventListener('touchstart', e => { const b = e.target.closest('.bub'); sw = b && !e.target.closest('.qz') && { b, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0 }; }, { passive: true });
+$('#msgs').addEventListener('touchmove', e => {
+  if (!sw) return; const t = e.touches[0]; sw.dx = t.clientX - sw.x;
+  if (Math.abs(t.clientY - sw.y) > 30) { sw.b.style.transform = ''; sw = null; return; }
+  if (sw.dx > 0) sw.b.style.transform = `translateX(${Math.min(sw.dx, 60)}px)`;
+}, { passive: true });
+$('#msgs').addEventListener('touchend', () => {
+  if (!sw) return; sw.b.style.transform = '';
+  if (sw.dx > 60) { const m = S.msgs.find(x => String(x.id) === sw.b.dataset.id); if (m && !m.deleted_at && !m.pending) startReply(m); }
+  sw = null;
+});
+
+/* ---------- drawer pengaturan ---------- */
+const drawer = open => { $('#dr').classList.toggle('-translate-x-full', !open); $('#ov').classList.toggle('hidden', !open); };
+$('#burger').onclick = () => drawer(true); $('#dclose').onclick = $('#ov').onclick = () => drawer(false);
+$('#logout').onclick = logout;
+function applyCfg() {
+  localStorage.sumiCfg = JSON.stringify(cfg);
+  document.documentElement.style.setProperty('--fs', cfg.fs + 'px');
+  $('#fs').value = cfg.fs; $('#fsv').textContent = cfg.fs + 'px'; $('#cEnter').checked = cfg.enter; $('#cSound').checked = cfg.sound;
+}
+$('#fs').oninput = e => { cfg.fs = +e.target.value; applyCfg(); };
+$('#cEnter').onchange = e => { cfg.enter = e.target.checked; applyCfg(); };
+$('#cSound').onchange = e => { cfg.sound = e.target.checked; applyCfg(); };
+
+applyCfg();
+if (S.token) boot();
+</script>
+</body>
+</html>

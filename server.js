@@ -4,6 +4,8 @@ const path = require('path');
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const http = require('http');
+const { Server } = require('socket.io');
 
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || !process.env.DATABASE_URL) {
@@ -12,6 +14,8 @@ if (!SECRET || !process.env.DATABASE_URL) {
 }
 
 const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { pingInterval: 20000, pingTimeout: 25000 });
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -46,10 +50,10 @@ const getMsg = async id => pub((await pool.query(`SELECT ${COLS} ${FROM} WHERE m
 const getPeer = async uid => (await pool.query(
   'SELECT id, username, display_name, role, last_seen FROM users WHERE id <> $1 ORDER BY id LIMIT 1', [uid])).rows[0];
 
-/* ---------- SSE (realtime) ---------- */
-const clients = new Map(); // userId -> Set(res)
-const push = (uid, event, data) => (clients.get(uid) || []).forEach(r => r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-const isOnline = uid => (clients.get(uid)?.size || 0) > 0;
+/* ---------- Socket.IO: 1 room per user ---------- */
+const room = uid => 'u' + uid;
+const push = (uid, event, data) => io.to(room(uid)).emit(event, data);
+const isOnline = uid => (io.sockets.adapter.rooms.get(room(uid))?.size || 0) > 0;
 
 /* ---------- login (anti brute-force sederhana) ---------- */
 const fails = new Map();
@@ -180,42 +184,37 @@ app.post('/api/read', auth, h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-app.post('/api/typing', auth, h(async (req, res) => {
-  const peer = await getPeer(req.user.id);
-  if (peer) push(peer.id, 'typing', { typing: !!req.body.typing });
-  res.json({ ok: true });
-}));
 
-/* ---------- stream realtime ---------- */
-app.get('/api/events', auth, h(async (req, res) => {
-  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
-  res.flushHeaders();
-  const id = req.user.id;
-  if (!clients.has(id)) clients.set(id, new Set());
-  clients.get(id).add(res);
-  const peer = await getPeer(id);
-  if (clients.get(id).size === 1 && peer) push(peer.id, 'presence', { online: true });
 
-  // pesan yang tertunda otomatis jadi "diterima"
-  const { rows } = await pool.query(
-    "UPDATE messages SET status='delivered' WHERE receiver_id=$1 AND status='sent' RETURNING id, sender_id", [id]);
-  if (rows.length) push(rows[0].sender_id, 'status', { ids: rows.map(r => r.id), status: 'delivered' });
+/* ---------- koneksi realtime (Socket.IO) ---------- */
+io.use((socket, next) => {
+  try { socket.user = jwt.verify(String(socket.handshake.auth?.token || ''), SECRET); next(); }
+  catch { next(new Error('unauthorized')); }
+});
 
-  res.write('retry: 3000\n\n');
-  const ka = setInterval(() => res.write(': ping\n\n'), 25000);
-  req.on('close', () => {
-    clearInterval(ka);
-    const set = clients.get(id);
-    set && set.delete(res);
-    if (set && !set.size) {
-      clients.delete(id);
-      pool.query('UPDATE users SET last_seen=now() WHERE id=$1', [id]).catch(() => {});
-      if (peer) push(peer.id, 'presence', { online: false, last_seen: new Date().toISOString() });
-    }
+io.on('connection', async socket => {
+  const id = socket.user.id;
+  let peer = null;
+
+  socket.on('typing', typing => { if (peer) push(peer.id, 'typing', { typing: !!typing }); });
+  socket.on('disconnect', () => {
+    if (isOnline(id)) return; // masih ada tab/perangkat lain yang terhubung
+    pool.query('UPDATE users SET last_seen=now() WHERE id=$1', [id]).catch(() => {});
+    if (peer) push(peer.id, 'presence', { online: false, last_seen: new Date().toISOString() });
   });
-}));
+
+  socket.join(room(id));
+  try {
+    peer = await getPeer(id);
+    if (peer && io.sockets.adapter.rooms.get(room(id))?.size === 1) push(peer.id, 'presence', { online: true });
+    // pesan yang tertunda otomatis jadi "diterima"
+    const { rows } = await pool.query(
+      "UPDATE messages SET status='delivered' WHERE receiver_id=$1 AND status='sent' RETURNING id, sender_id", [id]);
+    if (rows.length) push(rows[0].sender_id, 'status', { ids: rows.map(r => r.id), status: 'delivered' });
+  } catch (e) { console.error(e); }
+});
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Sumi Chat jalan di http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Sumi Chat jalan di http://localhost:${PORT}`));

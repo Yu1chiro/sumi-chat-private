@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#eaf2fc">
 <title>Sumi Chat</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<script src="/socket.io/socket.io.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -320,7 +321,7 @@ async function boot() {
   $('#mav').textContent = S.me.display_name[0].toUpperCase();
   hdr(); renderAll(true); connect(); markRead();
 }
-function logout() { S.es?.close(); localStorage.removeItem('sumiToken'); S.token = null; location.reload(); }
+function logout() { S.sock?.close(); localStorage.removeItem('sumiToken'); S.token = null; location.reload(); }
 
 $('#p').addEventListener('input', e => e.target.value = e.target.value.replace(/\D/g, ''));
 $('#lf').onsubmit = async e => {
@@ -331,31 +332,42 @@ $('#lf').onsubmit = async e => {
   } catch (err) { const el = $('#le'); el.textContent = err.message; el.classList.remove('hidden'); }
 };
 
-/* ---------- realtime (SSE) ---------- */
+/* ---------- realtime (Socket.IO) ---------- */
 function connect() {
-  S.es?.close();
-  const es = S.es = new EventSource('/api/events?token=' + encodeURIComponent(S.token));
-  es.onopen = () => { $('#net').classList.add('hidden'); if (S.loaded) resync(); S.loaded = true; };
-  es.onerror = () => $('#net').classList.remove('hidden');
-  es.addEventListener('msg', ev => {
-    const m = JSON.parse(ev.data); if (S.msgs.some(x => x.id === m.id)) return;
+  S.sock?.removeAllListeners(); S.sock?.close();
+  const so = S.sock = io({
+    transports: ['websocket', 'polling'],   // langsung WebSocket, polling hanya cadangan
+    auth: cb => cb({ token: S.token }),     // token selalu terbaru saat reconnect
+    reconnectionDelay: 300, reconnectionDelayMax: 3000, timeout: 8000
+  });
+  so.on('connect', () => { $('#net').classList.add('hidden'); if (S.loaded && !so.recovered) resync(); S.loaded = true; });
+  so.on('disconnect', () => $('#net').classList.remove('hidden'));
+  so.on('connect_error', err => {
+    if (err.message === 'unauthorized') return logout();
+    $('#net').classList.remove('hidden');
+  });
+  so.on('msg', m => {
+    if (S.msgs.some(x => x.id === m.id)) return;
     const bx = $('#msgs'), far = bx.scrollHeight - bx.scrollTop - bx.clientHeight > 120;
     S.msgs.push(m); S.fresh = m.id; S.typing = false; hdr(); renderAll(); beep();
     if (far) { S.newCount = (S.newCount || 0) + 1; const n = $('#fabn'); n.textContent = S.newCount; n.classList.remove('hidden'); $('#fab').classList.remove('hidden'); }
     if (document.visibilityState === 'visible') markRead(); else { S.unread++; title(); }
   });
-  es.addEventListener('update', ev => upsert(JSON.parse(ev.data)));
-  es.addEventListener('status', ev => {
-    const d = JSON.parse(ev.data);
+  so.on('update', m => upsert(m));
+  so.on('status', d => {
     S.msgs.forEach(m => { if (d.ids.includes(m.id) && m.sender_id === S.me.id && RANK[d.status] > RANK[m.status]) { m.status = d.status; if (d.status === 'read') m.read_at = new Date().toISOString(); } });
     renderAll();
   });
-  es.addEventListener('typing', ev => {
-    S.typing = JSON.parse(ev.data).typing; clearTimeout(S.tt); hdr();
+  so.on('typing', d => {
+    S.typing = d.typing; clearTimeout(S.tt); hdr();
     if (S.typing) S.tt = setTimeout(() => { S.typing = false; hdr(); }, 6000);
   });
-  es.addEventListener('presence', ev => { if (S.peer) { Object.assign(S.peer, JSON.parse(ev.data)); hdr(); } });
+  so.on('presence', d => { if (S.peer) { Object.assign(S.peer, d); hdr(); } });
 }
+// bangun cepat saat tab aktif lagi / internet kembali
+const wake = () => { if (S.sock && !S.sock.connected) S.sock.connect(); };
+addEventListener('online', wake);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
 async function resync() { try { const d = await api('/messages'); S.msgs = d.messages; S.hasMore = d.hasMore; renderAll(); markRead(); } catch {} }
 function upsert(m) {
   const i = S.msgs.findIndex(x => x.id === m.id);
@@ -431,12 +443,12 @@ ta.addEventListener('keydown', e => {
 $('#ecancel').onclick = cancelEdit; $('#rcancel').onclick = cancelReply;
 
 let tsent = 0, tstop;
-function stopTyping() { clearTimeout(tstop); if (tsent) { tsent = 0; api('/typing', { method: 'POST', body: { typing: false } }).catch(() => {}); } }
+function stopTyping() { clearTimeout(tstop); if (tsent) { tsent = 0; S.sock?.connected && S.sock.emit('typing', false); } }
 ta.addEventListener('input', () => {
   fit(); if (S.editing) return;
   if (!ta.value.trim()) return stopTyping();
   const n = Date.now();
-  if (n - tsent > 2500) { tsent = n; api('/typing', { method: 'POST', body: { typing: true } }).catch(() => {}); }
+  if (n - tsent > 2500) { tsent = n; S.sock?.connected && S.sock.emit('typing', true); }
   clearTimeout(tstop); tstop = setTimeout(stopTyping, 3000);
 });
 

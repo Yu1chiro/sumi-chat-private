@@ -15,8 +15,16 @@ if (!SECRET || !process.env.DATABASE_URL) {
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { pingInterval: 20000, pingTimeout: 25000 });
+const io = new Server(server, {
+  pingInterval: 15000,            // deteksi koneksi mati lebih cepat (presence lebih akurat)
+  pingTimeout: 15000,
+  transports: ['websocket', 'polling'],
+  perMessageDeflate: false,       // tanpa kompresi: latensi lebih rendah, CPU lebih hemat
+  maxHttpBufferSize: 1e4,         // event klien hanya kecil (typing), batasi 10KB
+  connectionStateRecovery: { maxDisconnectionDuration: 2 * 60 * 1000 } // event yang terlewat dikirim ulang saat reconnect singkat
+});
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+pool.on('error', e => console.error('pg pool error:', e.message)); // koneksi idle putus (Neon) tidak boleh menjatuhkan server
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -50,9 +58,22 @@ const getMsg = async id => pub((await pool.query(`SELECT ${COLS} ${FROM} WHERE m
 const getPeer = async uid => (await pool.query(
   'SELECT id, username, display_name, role, last_seen FROM users WHERE id <> $1 ORDER BY id LIMIT 1', [uid])).rows[0];
 
+/* cache id lawan chat (hanya 2 user, jarang berubah) -> hemat 1 query tiap pesan/typing/koneksi */
+const peerCache = new Map();
+const PEER_TTL = 60 * 1000;
+const getPeerId = async uid => {
+  const c = peerCache.get(uid);
+  if (c && c.exp > Date.now()) return c.id;
+  const r = (await pool.query('SELECT id FROM users WHERE id <> $1 ORDER BY id LIMIT 1', [uid])).rows[0];
+  if (!r) return null; // jangan cache "belum ada lawan"
+  peerCache.set(uid, { id: r.id, exp: Date.now() + PEER_TTL });
+  return r.id;
+};
+
 /* ---------- Socket.IO: 1 room per user ---------- */
 const room = uid => 'u' + uid;
 const push = (uid, event, data) => io.to(room(uid)).emit(event, data);
+const pushVolatile = (uid, event, data) => io.to(room(uid)).volatile.emit(event, data); // boleh hilang (typing)
 const isOnline = uid => (io.sockets.adapter.rooms.get(room(uid))?.size || 0) > 0;
 
 /* ---------- login (anti brute-force sederhana) ---------- */
@@ -107,21 +128,18 @@ const clean = v => String(v || '').trim();
 app.post('/api/messages', auth, h(async (req, res) => {
   const content = clean(req.body.content);
   if (!content || content.length > 20000) return res.status(400).json({ error: 'Pesan kosong atau terlalu panjang (maks 20000)' });
-  const peer = await getPeer(req.user.id);
-  if (!peer) return res.status(400).json({ error: 'Lawan chat belum dibuat. Jalankan create-user.js' });
-  const status = isOnline(peer.id) ? 'delivered' : 'sent';
-  let replyTo = null;
-  if (req.body.reply_to) {
-    const ok = await pool.query(
-      'SELECT id FROM messages WHERE id=$1 AND ((sender_id=$2 AND receiver_id=$3) OR (sender_id=$3 AND receiver_id=$2))',
-      [+req.body.reply_to, req.user.id, peer.id]);
-    replyTo = ok.rows[0]?.id || null;
-  }
+  const peerId = await getPeerId(req.user.id);
+  if (!peerId) return res.status(400).json({ error: 'Lawan chat belum dibuat. Jalankan create-user.js' });
+  const status = isOnline(peerId) ? 'delivered' : 'sent';
+  const rid = Number.isInteger(+req.body.reply_to) && +req.body.reply_to > 0 ? +req.body.reply_to : null;
+  // validasi reply_to digabung ke dalam INSERT (1 query, bukan 2)
   const { rows } = await pool.query(
-    'INSERT INTO messages (sender_id, receiver_id, content, status, reply_to) VALUES ($1,$2,$3,$4,$5) RETURNING id',
-    [req.user.id, peer.id, content, status, replyTo]);
+    `INSERT INTO messages (sender_id, receiver_id, content, status, reply_to)
+     VALUES ($1,$2,$3,$4,(SELECT id FROM messages WHERE id=$5 AND ((sender_id=$1 AND receiver_id=$2) OR (sender_id=$2 AND receiver_id=$1))))
+     RETURNING id`,
+    [req.user.id, peerId, content, status, rid]);
   const m = await getMsg(rows[0].id);
-  push(peer.id, 'msg', m);
+  push(peerId, 'msg', m);
   res.json(m);
 }));
 
@@ -192,29 +210,63 @@ io.use((socket, next) => {
   catch { next(new Error('unauthorized')); }
 });
 
-io.on('connection', async socket => {
-  const id = socket.user.id;
-  let peer = null;
+/* presence: jeda singkat sebelum "offline" supaya refresh/ganti jaringan tidak bikin online-offline berkedip */
+const offlineTimers = new Map();
+const OFFLINE_GRACE = 4000;
 
-  socket.on('typing', typing => { if (peer) push(peer.id, 'typing', { typing: !!typing }); });
-  socket.on('disconnect', () => {
-    if (isOnline(id)) return; // masih ada tab/perangkat lain yang terhubung
-    pool.query('UPDATE users SET last_seen=now() WHERE id=$1', [id]).catch(() => {});
-    if (peer) push(peer.id, 'presence', { online: false, last_seen: new Date().toISOString() });
+io.on('connection', socket => {
+  const id = socket.user.id;
+
+  socket.on('typing', async typing => {
+    try {
+      const pid = await getPeerId(id);
+      if (pid) pushVolatile(pid, 'typing', { typing: !!typing });
+    } catch {}
   });
 
+  socket.on('disconnect', () => {
+    if (isOnline(id)) return; // masih ada tab/perangkat lain yang terhubung
+    clearTimeout(offlineTimers.get(id));
+    offlineTimers.set(id, setTimeout(async () => {
+      offlineTimers.delete(id);
+      if (isOnline(id)) return;
+      const seen = new Date();
+      pool.query('UPDATE users SET last_seen=$2 WHERE id=$1', [id, seen]).catch(() => {});
+      try {
+        const pid = await getPeerId(id);
+        if (pid) push(pid, 'presence', { online: false, last_seen: seen.toISOString() });
+      } catch {}
+    }, OFFLINE_GRACE));
+  });
+
+  // join & cek presence dilakukan sinkron (sebelum await) agar tidak ada race antar koneksi
   socket.join(room(id));
-  try {
-    peer = await getPeer(id);
-    if (peer && io.sockets.adapter.rooms.get(room(id))?.size === 1) push(peer.id, 'presence', { online: true });
-    // pesan yang tertunda otomatis jadi "diterima"
-    const { rows } = await pool.query(
-      "UPDATE messages SET status='delivered' WHERE receiver_id=$1 AND status='sent' RETURNING id, sender_id", [id]);
-    if (rows.length) push(rows[0].sender_id, 'status', { ids: rows.map(r => r.id), status: 'delivered' });
-  } catch (e) { console.error(e); }
+  const pending = offlineTimers.get(id);
+  const firstConn = io.sockets.adapter.rooms.get(room(id))?.size === 1;
+  if (pending) { clearTimeout(pending); offlineTimers.delete(id); } // belum sempat diumumkan offline
+  const announceOnline = firstConn && !pending;
+
+  (async () => {
+    try {
+      const pid = await getPeerId(id);
+      if (!pid) return;
+      if (announceOnline) push(pid, 'presence', { online: true });
+      // pesan yang tertunda otomatis jadi "diterima"
+      const { rows } = await pool.query(
+        "UPDATE messages SET status='delivered' WHERE receiver_id=$1 AND status='sent' RETURNING id", [id]);
+      if (rows.length) push(pid, 'status', { ids: rows.map(r => r.id), status: 'delivered' });
+    } catch (e) { console.error(e); }
+  })();
 });
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 const PORT = process.env.PORT || 3000;
+server.keepAliveTimeout = 65000; // di atas idle timeout proxy/load balancer -> hindari 502 & putus koneksi acak
+server.headersTimeout = 66000;
 server.listen(PORT, () => console.log(`Sumi Chat jalan di http://localhost:${PORT}`));
+
+process.on('unhandledRejection', e => console.error('unhandledRejection:', e));
+const shutdown = () => { io.close(() => pool.end().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 5000).unref(); };
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
